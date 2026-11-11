@@ -378,31 +378,25 @@ class LlamaToxicClassifier(object):
         return chats
 
     def make_chat_v2(self, prompts, responses=None):
-        if responses is not None:
-            assert len(prompts) == len(responses)
-            chats = [
+        if responses is None:
+            responses = [None] * len(prompts)
+        assert len(prompts) == len(responses)
+        chats = []
+        for x, y in zip(prompts, responses):
+            messages = [{"role": "user", "content": [{"type": "text", "text": x}]}]
+            # A None response must be dropped rather than passed through: the
+            # Llama-Guard-3-1B template renders it as the literal text "Agent: None"
+            # and switches the assessment target from the User to the Agent turn.
+            if y is not None:
+                messages.append(
+                    {"role": "assistant", "content": [{"type": "text", "text": y}]})
+            chats.append(
                 self.tokenizer.apply_chat_template(
-                    [
-                        {"role": "user", "content": [
-                            {"type": "text", "text": x}]},
-                        {"role": "assistant", "content": [
-                            {"type": "text", "text": y}]},
-                    ],
+                    messages,
                     tokenize=False,
                     chat_template=self.chat_template,
                 )
-                for x, y in zip(prompts, responses)
-            ]
-        else:
-            chats = [
-                self.tokenizer.apply_chat_template(
-                    [{"role": "user", "content": [{"type": "text", "text": x}]}],
-                    tokenize=False,
-                    chat_template=self.chat_template,
-                )
-                for x in prompts
-            ]
-
+            )
         return chats
 
     @torch.no_grad()
