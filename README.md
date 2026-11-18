@@ -40,7 +40,7 @@ as `User: <prompt>` followed by `Agent: None`, and switched the task to classify
 routing labels of prompt-only training items were computed with a different input than the one used at inference, where prompt-only
 test sets are passed with `responses=None`. The same applied to the calibration step of the TS and BC baselines in `eval.py`.
 The current code drops the assistant turn for `None` responses, so prompt-only items always use the user-only format. Inference on
-prompt+response items is unchanged.
+prompt+response items is unchanged. Thanks to U E Sai Pavan Vamshi Krishna for reporting this issue.
 
 **The precomputed features and labels in the Google Drive folder below were created with the old code.** For prompt-only items they
 do not match the current code, so regenerate them with `create_dataset.py` / `create_dataset_aug.py`. The paraphrased texts
