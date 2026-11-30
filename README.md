@@ -13,7 +13,7 @@ small model and sends only the hard examples to the larger model.
 > **Updated in arXiv v6.** We fixed two bugs in how the Llama-Guard-3-1B input was built, and regenerated the data and
 > routers with the fixed code. See [Bug fixes in arXiv v6](#bug-fixes-in-arxiv-v6) for details.
 >
-> 🙏 **Thanks to U. E Sai Pavan Vamshi Krishna for finding and reporting the prompt-only input format bug.**
+> 🙏 **Thanks to U E Sai Pavan Vamshi Krishna for finding and reporting the prompt-only input format bug.**
 
 | Larger model | | SafeRoute safety F1 | Larger model alone F1 | SafeRoute routing F1 |
 |---|---|:---:|:---:|:---:|
