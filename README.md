@@ -75,7 +75,7 @@ done
 
 ## Download data and trained routers
 Instead of creating the dataset from scratch, download it from [dongboklee/SafeRoute-data](https://huggingface.co/datasets/dongboklee/SafeRoute-data)
-(gated: accept the terms on the dataset page, then log in with `huggingface-cli login`). This writes `data/3`, `data/guardian`, `data/aug` and the evaluation files:
+(no login needed). This writes `data/3`, `data/guardian`, `data/aug` and the evaluation files:
 ```bash
 python download.py data
 ```
