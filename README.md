@@ -51,9 +51,8 @@ With the fixed code, SafeRoute reaches an average safety F1 of 0.755 (Llama-Guar
 examples routed to it) and 0.771 (Granite-Guardian-3-8B; 19.1%), above using the larger model alone (0.750 and 0.762), with the
 highest routing F1 on all six benchmarks (mean of 5 seeds).
 
-**The precomputed features and labels in the Google Drive folder below were created with the old code.** Regenerate them with
-`create_dataset.py` / `create_dataset_aug.py`, and retrain routers trained before this fix. The paraphrased texts
-(`data/aug/round*.json`) do not depend on the fixes and can be reused.
+The data and the trained routers made with the fixed code are on the Hugging Face Hub (see below); they replace the earlier
+Google Drive data, whose features and labels were created with the old code. Routers trained before this fix must be retrained.
 
 ## Create dataset w/o paraphrasing
 Create the training dataset of SafeRoute. You can choose either 3 or guardian for the version argument. You may need to adjust the batch size.
@@ -74,9 +73,19 @@ for r in 0 1 2 3 4 5 6; do
 done
 ```
 
-## Download data
-If you don't want to create the dataset from scratch, you can download it from [here](https://drive.google.com/drive/folders/1245ifJQx1Wt8actLHVPvrWvdhqK89J49?usp=sharing).
-Put the `data` directory in the current project. See the note above: the precomputed `.pt` features and labels there were made with the old code.
+## Download data and trained routers
+Instead of creating the dataset from scratch, download it from [dongboklee/SafeRoute-data](https://huggingface.co/datasets/dongboklee/SafeRoute-data)
+(gated: accept the terms on the dataset page first). This writes `data/3`, `data/guardian`, `data/aug` and the evaluation files:
+```bash
+python download.py data
+```
+
+The routers reported in the paper (5 seeds per larger model) are in [dongboklee/SafeRoute-router](https://huggingface.co/dongboklee/SafeRoute-router).
+To evaluate one without training:
+```bash
+python download.py router --version 3 --seed 0
+python eval.py --version 3
+```
 
 ## Training without paraphrases and evaluation
 `train_router.py` uses 7 paraphrase rounds by default, so pass `--num_rounds 0` to train on the original data only.
