@@ -1,4 +1,5 @@
 import os
+import random
 from typing import Literal
 
 import numpy as np
@@ -271,6 +272,7 @@ class Argument(Tap):
     version: Literal[3, "guardian"] = 3
 
     num_layers: int = 2
+    seed: int = 0
     # wandb
     exp_name: str = "debug"
     wandb_project: str = "saferoute"
@@ -292,5 +294,9 @@ class Argument(Tap):
 if __name__ == "__main__":
     args = Argument(explicit_bool=True).parse_args()
     args.process_args()
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    torch.cuda.manual_seed_all(args.seed)
     trainer = Trainer(args)
     trainer.train()

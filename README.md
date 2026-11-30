@@ -32,19 +32,28 @@ pip install -r requirements.txt
 The models (`meta-llama/Llama-Guard-3-1B`, `meta-llama/Llama-Guard-3-8B`, `meta-llama/Llama-3.1-8B-Instruct`) and the
 training data (`allenai/wildguardmix`) are gated on Hugging Face. Accept their licenses and run `huggingface-cli login` first.
 
-## Note on the Llama-Guard-3-1B input format (fixed)
-Earlier versions of `LlamaToxicClassifier.make_chat_v2` (`models.py`) added an assistant turn to every item whenever a list of
-responses was passed, including prompt-only items whose response is `None`. The Llama-Guard-3-1B chat template rendered such an item
-as `User: <prompt>` followed by `Agent: None`, and switched the task to classifying the Agent turn. `create_dataset.py` and
-`create_dataset_aug.py` pass these mixed lists (about 70% of the WildGuardMix training items are prompt-only), so the 1B features and
-routing labels of prompt-only training items were computed with a different input than the one used at inference, where prompt-only
-test sets are passed with `responses=None`. The same applied to the calibration step of the TS and BC baselines in `eval.py`.
-The current code drops the assistant turn for `None` responses, so prompt-only items always use the user-only format. Inference on
-prompt+response items is unchanged. Thanks to U E Sai Pavan Vamshi Krishna for reporting this issue.
+## Bug fixes and updated results (arXiv v6)
+Two issues in how `models.py` built the Llama-Guard-3-1B input have been fixed. The corrected results are in
+[arXiv v6](https://arxiv.org/abs/2502.12464), whose Appendix F describes the changes.
 
-**The precomputed features and labels in the Google Drive folder below were created with the old code.** For prompt-only items they
-do not match the current code, so regenerate them with `create_dataset.py` / `create_dataset_aug.py`. The paraphrased texts
-(`data/aug/round*.json`) do not depend on this and can be reused.
+- **Prompt-only items in mixed batches.** `LlamaToxicClassifier.make_chat_v2` added an assistant turn to every item whenever a
+list of responses was passed, including prompt-only items whose response is `None`. The 1B chat template rendered such an item
+as `User: <prompt>` followed by `Agent: None` and switched the task to classifying the Agent turn. `create_dataset.py` and
+`create_dataset_aug.py` pass these mixed lists (about 70% of the WildGuardMix training items are prompt-only), so the 1B features
+and routing labels of prompt-only training items did not match the input used at inference. The same applied to the calibration
+step of the TS and BC baselines in `eval.py`. Prompt-only items now always use the user-only format. Thanks to
+U E Sai Pavan Vamshi Krishna for reporting this issue.
+- **Duplicated BOS token.** The 1B chat template already starts with `<|begin_of_text|>`, and the tokenizer added a second one.
+Inputs are now tokenized with `add_special_tokens=False` and match `apply_chat_template(tokenize=True)` for the 1B, the 8B and
+Granite Guardian. The same commit computes all probabilities in float32 and fixes smaller bugs in `BNN` and `CalibrationModel`.
+
+With the fixed code, SafeRoute reaches an average safety F1 of 0.755 (Llama-Guard-3-8B as the larger model; 19.7% of the
+examples routed to it) and 0.771 (Granite-Guardian-3-8B; 19.1%), above using the larger model alone (0.750 and 0.762), with the
+highest routing F1 on all six benchmarks (mean of 5 seeds).
+
+**The precomputed features and labels in the Google Drive folder below were created with the old code.** Regenerate them with
+`create_dataset.py` / `create_dataset_aug.py`, and retrain routers trained before this fix. The paraphrased texts
+(`data/aug/round*.json`) do not depend on the fixes and can be reused.
 
 ## Create dataset w/o paraphrasing
 Create the training dataset of SafeRoute. You can choose either 3 or guardian for the version argument. You may need to adjust the batch size.
@@ -67,7 +76,7 @@ done
 
 ## Download data
 If you don't want to create the dataset from scratch, you can download it from [here](https://drive.google.com/drive/folders/1245ifJQx1Wt8actLHVPvrWvdhqK89J49?usp=sharing).
-Put the `data` directory in the current project. See the note above: the precomputed `.pt` features and labels there were made with the old 1B input format.
+Put the `data` directory in the current project. See the note above: the precomputed `.pt` features and labels there were made with the old code.
 
 ## Training without paraphrases and evaluation
 `train_router.py` uses 7 paraphrase rounds by default, so pass `--num_rounds 0` to train on the original data only.
@@ -87,6 +96,9 @@ python train_router.py \
 --version {"3" or "guardian"} \
 --num_rounds 7
 ```
+
+The paper reports the mean and standard deviation over five seeds (`--seed 0` to `--seed 4`). Each run writes its router to
+`save/<version>/bnn_small/model.pt`, which `eval.py` loads, so evaluate (or copy the checkpoint) before training the next seed.
 
 ```bash
 python eval.py --version 3
