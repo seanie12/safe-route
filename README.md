@@ -15,12 +15,16 @@ small model and sends only the hard examples to the larger model.
 >
 > 🙏 **Thanks to U. E Sai Pavan Vamshi Krishna for finding and reporting the prompt-only input format bug.**
 
-| Larger model | SafeRoute F1 | Routed to larger model | Larger model alone F1 |
-|---|:---:|:---:|:---:|
-| Llama-Guard-3-8B | **0.755** | 19.7% | 0.750 |
-| Granite-Guardian-3-8B | **0.771** | 19.1% | 0.762 |
+| Larger model | | SafeRoute safety F1 | Larger model alone F1 | SafeRoute routing F1 |
+|---|---|:---:|:---:|:---:|
+| Llama-Guard-3-8B | Before the fix | 0.748 | 0.750 | 0.496 |
+| | **After the fix (arXiv v6)** | **0.755** | 0.750 | **0.505** |
+| Granite-Guardian-3-8B | Before the fix | 0.761 | 0.760 | 0.527 |
+| | **After the fix (arXiv v6)** | **0.771** | 0.762 | **0.540** |
 
-<sub>Average safety F1 over six benchmarks, mean of 5 seeds (arXiv v6).</sub>
+<sub>Averages over the six benchmarks, mean of 5 seeds. With the fix, SafeRoute routes 19.7% (Llama-Guard-3-8B) and 19.1%
+(Granite-Guardian-3-8B) of the examples to the larger model, and its average safety F1 is above using the larger model alone
+for both larger models.</sub>
 
 ## Installation
 ```bash
@@ -129,8 +133,8 @@ U E Sai Pavan Vamshi Krishna for reporting this issue.
 Inputs are now tokenized with `add_special_tokens=False` and match `apply_chat_template(tokenize=True)` for the 1B, the 8B and
 Granite Guardian. The same commit computes all probabilities in float32 and fixes smaller bugs in `BNN` and `CalibrationModel`.
 
-With the fixed code, SafeRoute has the highest routing F1 on all six benchmarks and a higher average safety F1 than using the
-larger model alone (see the table above).
+With the fixed code, SafeRoute has the highest routing F1 on all six benchmarks (before the fix, it was second on OAI with
+both larger models) and a higher average safety F1 than using the larger model alone (see the table above).
 
 The data and routers on the Hugging Face Hub were made with the fixed code. They replace the earlier Google Drive data, whose
 features and labels were created with the old code. Routers trained before this fix must be retrained.
