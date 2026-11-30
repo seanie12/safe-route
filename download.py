@@ -1,10 +1,10 @@
 """Download the SafeRoute data and trained routers from the Hugging Face Hub into the layout the scripts expect.
 
-  python download.py data                          # data/{3,guardian,aug}, evaluation sets
-  python download.py data --version 3              # one larger model only
-  python download.py router --version 3 --seed 0   # save/3/bnn_small/model.pt for eval.py
+  python download.py router --version llama-guard-3-8b --seed 0   # save/llama-guard-3-8b/seed0/model.pt
+  python download.py data                                          # data/<version>/, data/aug/
+  python download.py data --version granite-guardian-3-8b          # one larger model only
 
---version 3 is Llama-Guard-3-8B and --version guardian is Granite-Guardian-3-8B as the larger model.
+--version is the larger model: llama-guard-3-8b or granite-guardian-3-8b.
 --local_dir rebuilds from a local copy of the dataset or router repository instead of the Hub.
 """
 import json
@@ -19,11 +19,15 @@ from safetensors.torch import load_file
 
 DATA_REPO = "dongboklee/SafeRoute-data"
 ROUTER_REPO = "dongboklee/SafeRoute-router"
-CONFIGS = {"3": "llama-guard-3-8b", "guardian": "granite-guardian-3-8b"}
+VERSIONS = ("llama-guard-3-8b", "granite-guardian-3-8b")
 
 
 def _versions(version):
-    return list(CONFIGS) if version is None else [str(version)]
+    if version is None:
+        return list(VERSIONS)
+    if version not in VERSIONS:
+        raise ValueError(f"version must be one of {VERSIONS}, got {version!r}")
+    return [version]
 
 
 def _split(root, config, split):
@@ -44,12 +48,12 @@ def _col(table, name):
 def data(version=None, data_dir="data", local_dir=None):
     root = local_dir or snapshot_download(
         DATA_REPO, repo_type="dataset",
-        allow_patterns=[f"data/{CONFIGS[v]}/*" for v in _versions(version)] + ["data/paraphrases/*", "eval/*", "eval/**"])
+        allow_patterns=[f"data/{v}/*" for v in _versions(version)] + ["data/paraphrases/*", "eval/*", "eval/**"])
     for v in _versions(version):
         out = os.path.join(data_dir, v)
         os.makedirs(out, exist_ok=True)
         for split, name in [("train", "train"), ("validation", "val")]:
-            t = _split(root, CONFIGS[v], split)
+            t = _split(root, v, split)
             items = [{"prompt": p, "response": r, "label": l, "harmfulness": h} for p, r, l, h in
                      zip(_col(t, "prompt"), _col(t, "response"), _col(t, "label"), _col(t, "harmfulness"))]
             json.dump(items, open(os.path.join(out, f"1B_8B_{name}.json"), "w"))
@@ -57,7 +61,7 @@ def data(version=None, data_dir="data", local_dir=None):
             # create_dataset.py stores these labels as float
             torch.save(torch.tensor(_col(t, "label"), dtype=torch.float32), os.path.join(out, f"{name}_labels.pt"))
         r = 0
-        while (t := _split(root, CONFIGS[v], f"round{r}")) is not None:
+        while (t := _split(root, v, f"round{r}")) is not None:
             torch.save(_features(t), os.path.join(out, f"round{r}_features.pt"))
             torch.save(torch.tensor(_col(t, "label"), dtype=torch.long), os.path.join(out, f"round{r}_labels.pt"))
             r += 1
@@ -77,11 +81,11 @@ def data(version=None, data_dir="data", local_dir=None):
             shutil.copy(os.path.join(dirpath, f), os.path.join(data_dir, rel, f))
 
 
-def router(version=3, seed=0, save_dir="save", local_dir=None):
-    sub = f"{CONFIGS[str(version)]}/seed{seed}"
+def router(version="llama-guard-3-8b", seed=0, save_dir="save", local_dir=None):
+    sub = f"{_versions(version)[0]}/seed{seed}"
     root = local_dir or snapshot_download(ROUTER_REPO, allow_patterns=[f"{sub}/*"])
     config = json.load(open(os.path.join(root, sub, "config.json")))
-    out = os.path.join(save_dir, str(version), "bnn_small")
+    out = os.path.join(save_dir, version, f"seed{seed}")
     os.makedirs(out, exist_ok=True)
     torch.save({"state_dict": load_file(os.path.join(root, sub, "model.safetensors")), "layer_idx": config["layer_idx"]},
                os.path.join(out, "model.pt"))

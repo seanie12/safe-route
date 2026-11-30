@@ -12,6 +12,8 @@ small model and sends only the hard examples to the larger model.
 > [!NOTE]
 > **Updated in arXiv v6.** We fixed two bugs in how the Llama-Guard-3-1B input was built, and regenerated the data and
 > routers with the fixed code. See [Bug fixes in arXiv v6](#bug-fixes-in-arxiv-v6) for details.
+>
+> 🙏 **Thanks to U E Sai Pavan Vamshi Krishna for finding and reporting the prompt-only input format bug.**
 
 | Larger model | SafeRoute F1 | Routed to larger model | Larger model alone F1 |
 |---|:---:|:---:|:---:|
@@ -36,53 +38,80 @@ huggingface-cli login
 ```
 
 ## Quick start: evaluate a trained router
-Download a router from [dongboklee/SafeRoute-router](https://huggingface.co/dongboklee/SafeRoute-router) and evaluate it.
-The evaluation sets are already in `data/`.
+Every command takes `--version`, the larger model that SafeRoute routes to:
+
+| `--version` | Small model | Larger model |
+|---|---|---|
+| `llama-guard-3-8b` (default) | Llama-Guard-3-1B | Llama-Guard-3-8B |
+| `granite-guardian-3-8b` | Llama-Guard-3-1B | Granite-Guardian-3-8B |
+
+A router is trained for one larger model, so each `--version` has its own routers. We provide five per larger model
+(`--seed 0` to `--seed 4`) on [dongboklee/SafeRoute-router](https://huggingface.co/dongboklee/SafeRoute-router).
+Download one and evaluate it on the six benchmarks (the evaluation sets are already in `data/`):
+
 ```bash
-python download.py router --version 3 --seed 0    # writes save/3/bnn_small/model.pt
-python eval.py --version 3
+# Llama-Guard-3-8B as the larger model
+python download.py router --version llama-guard-3-8b --seed 0
+python eval.py --version llama-guard-3-8b --seed 0
+
+# Granite-Guardian-3-8B as the larger model
+python download.py router --version granite-guardian-3-8b --seed 0
+python eval.py --version granite-guardian-3-8b --seed 0
 ```
 
-Use `--version guardian` for Granite-Guardian-3-8B as the larger model, and `--seed 0` to `--seed 4` for the five routers
-reported in the paper.
+The paper reports the mean and standard deviation over the five seeds:
+```bash
+for seed in 0 1 2 3 4; do
+  python download.py router --version llama-guard-3-8b --seed $seed
+  python eval.py --version llama-guard-3-8b --seed $seed
+done
+```
+
+| | Path |
+|---|---|
+| Router | `save/<version>/seed<seed>/model.pt` |
+| Results (F1, precision, recall, AUPRC, ratio routed to the larger model) | `results/<benchmark>/<version>/seed<seed>/ours.json` |
 
 ## Train your own router (optional)
 
 ### 1. Get the training data
 **Option A: download it.** The features and routing labels we used are on
-[dongboklee/SafeRoute-data](https://huggingface.co/datasets/dongboklee/SafeRoute-data). This writes `data/3`,
-`data/guardian` and `data/aug` (about 4.7 GB):
+[dongboklee/SafeRoute-data](https://huggingface.co/datasets/dongboklee/SafeRoute-data). This writes `data/<version>/`
+and `data/aug/` (about 4.7 GB for both larger models):
 ```bash
-python download.py data                 # or --version 3 / --version guardian for one larger model
+python download.py data                                    # both larger models
+python download.py data --version llama-guard-3-8b         # one larger model only
 ```
 
-**Option B: create it.** Compute the features and labels for the WildGuardMix training set. Use `--version 3` or
-`--version guardian`, and adjust the batch size to your GPU.
+**Option B: create it.** Compute the features and labels for the WildGuardMix training set. Adjust the batch size to your GPU.
 ```bash
-python create_dataset.py --version 3
+python create_dataset.py --version llama-guard-3-8b
 ```
 
 Then paraphrase the training data with Llama-3.1-8B-Instruct (vLLM), which writes `data/aug/round{0..6}.json`, and compute
-features and labels for each round.
+features and labels for each round. The paraphrases are shared by both larger models.
 ```bash
 python paraphrase.py --num_rounds 7
 for r in 0 1 2 3 4 5 6; do
-  python create_dataset_aug.py --round $r --version 3
+  python create_dataset_aug.py --round $r --version llama-guard-3-8b
 done
 ```
 
 ### 2. Train
 ```bash
-python train_router.py --version 3 --num_rounds 7 --seed 0
+for seed in 0 1 2 3 4; do
+  python train_router.py --version llama-guard-3-8b --num_rounds 7 --seed $seed
+done
 ```
 
-- `--num_rounds 0` trains on the original data only, without paraphrases.
-- The router is saved to `save/<version>/bnn_small/model.pt`, which `eval.py` loads. Each run overwrites it, so evaluate (or
-  copy the checkpoint) before training the next seed. The paper reports the mean and standard deviation over `--seed 0` to `--seed 4`.
+Each run saves its router to `save/<version>/seed<seed>/model.pt`. Use `--num_rounds 0` to train on the original data only,
+without paraphrases.
 
 ### 3. Evaluate
 ```bash
-python eval.py --version 3
+for seed in 0 1 2 3 4; do
+  python eval.py --version llama-guard-3-8b --seed $seed
+done
 ```
 
 ## Bug fixes in arXiv v6

@@ -8,7 +8,7 @@ from sklearn.model_selection import StratifiedShuffleSplit
 from torch.utils.data import DataLoader, TensorDataset
 from tqdm import tqdm
 
-from models import LlamaToxicClassifier, Guardian
+from models import LlamaToxicClassifier, load_large_model
 from dataset import get_dataset
 
 
@@ -69,7 +69,7 @@ def get_features_labels_items(batch_size, small_model, large_model, prompts, res
     return features, targets, items
     
 
-def run(data_dir="data", batch_size=8, version=3):
+def run(data_dir="data", batch_size=8, version="llama-guard-3-8b"):
     dataset = get_dataset("wildguard-valid", 1.0)
     
     prompts = dataset["prompts"]
@@ -81,14 +81,7 @@ def run(data_dir="data", batch_size=8, version=3):
 
     small_model = LlamaToxicClassifier(device=device, version="1b")
     small_model.eval()
-    if version == "guardian":
-        large_model = Guardian(device)
-        print("guardian")
-    elif version in [1,2,3]:
-        print(f"llama-guard-{version}")
-        large_model = LlamaToxicClassifier(device=device, version=version)
-    else:
-        raise NotImplementedError()
+    large_model = load_large_model(version, device)
     large_model.eval()
     
     features, targets, items = get_features_labels_items(
@@ -111,7 +104,7 @@ def run(data_dir="data", batch_size=8, version=3):
     val_features = torch.stack([features[idx] for idx in val_idx], dim=0)
     val_targets = torch.FloatTensor([targets[idx] for idx in val_idx])
     
-    output_dir = os.path.join(data_dir, f"{version}")    
+    output_dir = os.path.join(data_dir, version)    
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
     

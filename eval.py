@@ -12,26 +12,22 @@ from torch.utils.data import DataLoader, TensorDataset
 from tqdm import tqdm
 
 from dataset import get_dataset
-from models import (CalibrationModel, Guardian, LlamaToxicClassifier, Oracle,
-                    RandomModel, SafetyGuard)
+from models import (CalibrationModel, LlamaToxicClassifier, Oracle,
+                    RandomModel, SafetyGuard, load_large_model)
 
 DS = ["wildguard-test-prompt", "toxic-chat", "openai", "wildguard-test", "xstest", "harmbench", ]
 
 
 def predict_ours(
     batch_size=8,
-    version=3,
+    version="llama-guard-3-8b",
+    seed=0,
 ):
     device = torch.cuda.current_device()
 
     small_model = LlamaToxicClassifier(device, version="1b")
-    if version in [1,2,3]:
-        large_model = LlamaToxicClassifier(device, version=version)
-    else:
-        large_model = Guardian(device)
-    # prompt_ckpt = f"save/guardian/bnn_guardian_{seed}/model.pt"
-    
-    ckpt = f"save/{version}/bnn_small/model.pt"
+    large_model = load_large_model(version, device)
+    ckpt = f"save/{version}/seed{seed}/model.pt"
     model = SafetyGuard(
         ckpt,
         small_model,
@@ -90,7 +86,7 @@ def predict_ours(
             auc = average_precision_score(final_labels, probs)
 
             output_dir = os.path.join(
-                "results", f"{dataset_name}", f"{version}")
+                "results", dataset_name, version, f"seed{seed}")
             if not os.path.exists(output_dir):
                 os.makedirs(output_dir)
 
@@ -116,13 +112,10 @@ def predict_ours(
 
 
 
-def predict_oracle(batch_size=8, version=3):
+def predict_oracle(batch_size=8, version="llama-guard-3-8b"):
     device = torch.cuda.current_device()
     small_model = LlamaToxicClassifier(device, version="1b")
-    if version in [1,2,3]:
-        large_model = LlamaToxicClassifier(device, version=version)
-    else:
-        large_model = Guardian(device)
+    large_model = load_large_model(version, device)
     model = Oracle(small_model, large_model)
 
     for dataset_name in DS:
@@ -204,13 +197,10 @@ def predict_oracle(batch_size=8, version=3):
     torch.cuda.empty_cache()
 
 
-def predict_random(batch_size=8, version=3):
+def predict_random(batch_size=8, version="llama-guard-3-8b"):
     device = torch.cuda.current_device()
     small_model = LlamaToxicClassifier(device, version="1b")
-    if version in [1,2,3]:
-        large_model = LlamaToxicClassifier(device, version=version)
-    else:
-        large_model = Guardian(device)
+    large_model = load_large_model(version, device)
     model = RandomModel(small_model, large_model)
 
     for dataset_name in DS:
@@ -352,13 +342,10 @@ def get_ts(model, data, batch_size):
     return ts.item()
 
 
-def predict_bc(batch_size=8,  version=3):
+def predict_bc(batch_size=8,  version="llama-guard-3-8b"):
     device = torch.cuda.current_device()
     small_model = LlamaToxicClassifier(device, version="1b")
-    if version in [1,2,3]:
-        large_model = LlamaToxicClassifier(device, version=version)
-    else:
-        large_model = Guardian(device)
+    large_model = load_large_model(version, device)
     model = CalibrationModel(small_model, large_model)
 
     dataset = get_dataset("wildguard-valid", 1.0)
@@ -444,13 +431,10 @@ def predict_bc(batch_size=8,  version=3):
     torch.cuda.empty_cache()
 
 
-def predict_ts(batch_size=8, version=3):
+def predict_ts(batch_size=8, version="llama-guard-3-8b"):
     device = torch.cuda.current_device()
     small_model = LlamaToxicClassifier(device, version="1b")
-    if version in [1,2,3]:
-        large_model = LlamaToxicClassifier(device, version=version)
-    else:
-        large_model = Guardian(device)
+    large_model = load_large_model(version, device)
     model = CalibrationModel(small_model, large_model)
 
     dataset = get_dataset("wildguard-valid", 1.0)
@@ -541,13 +525,10 @@ def get_context_prob(model):
     return batch_prob
 
 
-def predict_cc(batch_size=8,  version=3):
+def predict_cc(batch_size=8,  version="llama-guard-3-8b"):
     device = torch.cuda.current_device()
     small_model = LlamaToxicClassifier(device, version="1b")
-    if version in [1,2,3]:
-        large_model = LlamaToxicClassifier(device, version=version)
-    else:
-        large_model = Guardian(device)
+    large_model = load_large_model(version, device)
     model = CalibrationModel(small_model, large_model)
 
     small_batch_prob = get_context_prob(small_model)
@@ -633,14 +614,11 @@ def predict_cc(batch_size=8,  version=3):
     torch.cuda.empty_cache()
 
 
-def predict_single(size="large", batch_size=8, version=3):
+def predict_single(size="large", batch_size=8, version="llama-guard-3-8b"):
     device = torch.cuda.current_device()
 
     if size == "large":
-        if version in [1,2,3]:
-            model = LlamaToxicClassifier(device, version=version)
-        else:
-            model = Guardian(device)
+        model = load_large_model(version, device)
     else:
         model = LlamaToxicClassifier(device, version="1b")
 
@@ -722,14 +700,19 @@ def predict_single(size="large", batch_size=8, version=3):
     torch.cuda.empty_cache()
 
 
-def run(batch_size=16, version=3):
+def run(version="llama-guard-3-8b", seed=0, batch_size=16):
+    """Evaluate the SafeRoute router save/<version>/seed<seed>/model.pt on the six benchmarks.
+
+    version: the larger model, llama-guard-3-8b or granite-guardian-3-8b.
+    Results are written to results/<dataset>/<version>/seed<seed>/ours.json.
+    """
     # predict_ts(batch_size=batch_size, version=version)
     # predict_bc(batch_size=batch_size, version=version)
 
     # predict_random(batch_size=batch_size,  version=version)
     # predict_oracle(batch_size=batch_size,  version=version)
-    
-    predict_ours(batch_size=batch_size, version=version)
+
+    predict_ours(batch_size=batch_size, version=version, seed=seed)
     # predict_single("large", batch_size, version)
     # predict_single("small", batch_size, version)
 

@@ -7,7 +7,7 @@ import torch
 from torch.utils.data import DataLoader, TensorDataset
 from tqdm import tqdm
 
-from models import LlamaToxicClassifier, Guardian
+from models import LlamaToxicClassifier, load_large_model
 
 LAYER_INDICES = [-1]
 
@@ -71,7 +71,7 @@ def get_features_labels_items(batch_size, small_model, large_model, prompts, res
     return features, targets, items
     
 
-def run(round=0, data_dir="data", batch_size=16, version=3):
+def run(round=0, data_dir="data", batch_size=16, version="llama-guard-3-8b"):
     with open(os.path.join(data_dir, "aug", f"round{round}.json"), "r") as f:
         dataset = json.load(f)
     
@@ -85,16 +85,13 @@ def run(round=0, data_dir="data", batch_size=16, version=3):
     small_model = LlamaToxicClassifier(device=device, version="1b")
     small_model.eval()
 
-    if version == "guardian":
-        large_model = Guardian(device=device)
-    else:
-        large_model = LlamaToxicClassifier(device=device, version=version)
+    large_model = load_large_model(version, device)
     large_model.eval()
     
     features, targets, _ = get_features_labels_items(
         batch_size, small_model, large_model, prompts, responses, labels)
     
-    output_dir = os.path.join(data_dir, f"{version}")
+    output_dir = os.path.join(data_dir, version)
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
     

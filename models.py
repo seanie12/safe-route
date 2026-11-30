@@ -1016,3 +1016,15 @@ class CalibrationModel(nn.Module):
         large_mask = self.entropy(p) > 0.5
 
         return large_mask.long(), p
+
+
+LARGE_MODELS = ("llama-guard-3-8b", "granite-guardian-3-8b")
+
+
+def load_large_model(name, device):
+    """The larger safety guard that SafeRoute routes to: llama-guard-3-8b or granite-guardian-3-8b."""
+    if name == "llama-guard-3-8b":
+        return LlamaToxicClassifier(device=device, version=3)
+    if name == "granite-guardian-3-8b":
+        return Guardian(device=device)
+    raise ValueError(f"large model must be one of {LARGE_MODELS}, got {name!r}")
