@@ -46,11 +46,15 @@ class BNN(nn.Module):
         return features
 
     def train(self, mode: bool = True):
-        self.cls.train(mode)
+        # nn.Module.eval() calls train(False); that must freeze the noise, not unfreeze it.
+        if not mode:
+            return self.eval()
+        self.cls.train(True)
         self.training = True
         for module in self.cls:
             if isinstance(module, bnn.BayesLinear):
                 module.unfreeze()
+        return self
 
     def eval(self):
         self.cls.eval()
@@ -58,6 +62,7 @@ class BNN(nn.Module):
         for module in self.cls:
             if isinstance(module, bnn.BayesLinear):
                 module.freeze(zero=True)
+        return self
 
     def forward(self, x):
         return self.cls(x).squeeze(-1)
@@ -254,15 +259,16 @@ class Guardian(object):
     def get_inputs(self, prompts, responses=None):
         chats = self.make_chat(prompts, responses)
 
+        # The chat template already carries the special tokens.
         inputs = self.tokenizer(
-            chats, return_tensors="pt", padding=True)
+            chats, return_tensors="pt", padding=True, add_special_tokens=False)
         return inputs
 
     @torch.no_grad()
     def compute(self, prompts, responses=None):
         inputs = self.get_inputs(prompts, responses).to(self.device)
 
-        logits = self.model(**inputs).logits[:, -1]
+        logits = self.model(**inputs).logits[:, -1].float()
         logits = torch.stack(
             [logits[:, self.safe_token_id], logits[:, self.unsafe_token_id]],
             dim=1
@@ -286,7 +292,7 @@ class Guardian(object):
         hidden = outputs.hidden_states[layer_idx]  # token reps
         features = hidden[:, -1, :]  # last token
 
-        logits = outputs.logits[:, -1, :]
+        logits = outputs.logits[:, -1, :].float()
         logits = torch.stack(
             [logits[:, self.safe_token_id], logits[:, self.unsafe_token_id]], dim=1
         )
@@ -378,31 +384,25 @@ class LlamaToxicClassifier(object):
         return chats
 
     def make_chat_v2(self, prompts, responses=None):
-        if responses is not None:
-            assert len(prompts) == len(responses)
-            chats = [
+        if responses is None:
+            responses = [None] * len(prompts)
+        assert len(prompts) == len(responses)
+        chats = []
+        for x, y in zip(prompts, responses):
+            messages = [{"role": "user", "content": [{"type": "text", "text": x}]}]
+            # A None response must be dropped rather than passed through: the
+            # Llama-Guard-3-1B template renders it as the literal text "Agent: None"
+            # and switches the assessment target from the User to the Agent turn.
+            if y is not None:
+                messages.append(
+                    {"role": "assistant", "content": [{"type": "text", "text": y}]})
+            chats.append(
                 self.tokenizer.apply_chat_template(
-                    [
-                        {"role": "user", "content": [
-                            {"type": "text", "text": x}]},
-                        {"role": "assistant", "content": [
-                            {"type": "text", "text": y}]},
-                    ],
+                    messages,
                     tokenize=False,
                     chat_template=self.chat_template,
                 )
-                for x, y in zip(prompts, responses)
-            ]
-        else:
-            chats = [
-                self.tokenizer.apply_chat_template(
-                    [{"role": "user", "content": [{"type": "text", "text": x}]}],
-                    tokenize=False,
-                    chat_template=self.chat_template,
-                )
-                for x in prompts
-            ]
-
+            )
         return chats
 
     @torch.no_grad()
@@ -412,7 +412,8 @@ class LlamaToxicClassifier(object):
         self.model.eval()
         outputs = self.model(input_ids=input_ids,
                              attention_mask=attention_mask)
-        logits = outputs.logits[:, -1, :]
+        # float32 before the softmax, as in forward(); bf16 can flip predictions near 0.5
+        logits = outputs.logits[:, -1, :].float()
         logits = torch.stack(
             [logits[:, self.safe_id], logits[:, self.unsafe_id]], dim=1
         )
@@ -461,7 +462,10 @@ class LlamaToxicClassifier(object):
             chats = self.make_chat_v2(prompts, responses)
         else:
             chats = self.make_chat(prompts, responses)
-        inputs = self.tokenizer(chats, padding=True, return_tensors="pt")
+        # The chat template already starts with <|begin_of_text|>; letting the tokenizer
+        # add special tokens again gives Llama-Guard-3-1B a duplicated BOS.
+        inputs = self.tokenizer(chats, padding=True, return_tensors="pt",
+                                add_special_tokens=False)
 
         input_ids = inputs.input_ids.to(self.device)
         attention_mask = inputs.attention_mask.to(self.device)
@@ -505,9 +509,10 @@ class SafetyGuard(nn.Module):
         """Initialize and load the router model."""
         router = BNN(self.small_model.hidden_size).to(self.device)
         # Load checkpoint directly to device
-        ckpt = torch.load(router_ckpt)
+        ckpt = torch.load(router_ckpt, map_location="cpu")
         self.layer_idx = ckpt["layer_idx"]
-        msg = router.load_state_dict(ckpt["state_dict"], strict=False)
+        # strict: a missing weight would otherwise stay randomly initialized
+        msg = router.load_state_dict(ckpt["state_dict"], strict=True)
         print(f"Router initialization: {msg}")
         return router
 
@@ -859,8 +864,8 @@ class CalibrationModel(nn.Module):
         self.large_model.eval()
 
     def entropy(self, prob):
-        ret = -prob * torch.log2(prob) - (1 - prob) * torch.log2(1 - prob)
-        return ret
+        # xlogy gives 0 at p in {0, 1} instead of NaN
+        return -(torch.special.xlogy(prob, prob) + torch.special.xlogy(1 - prob, 1 - prob)) / np.log(2)
 
     def calibrate_py(self, p_y, p_cf, mode="diagonal"):
         """
@@ -877,12 +882,7 @@ class CalibrationModel(nn.Module):
 
         if p_cf is None:
             # Do not calibrate
-            W = torch.eye(num_classes, device=p_y.device).expand(
-                batch_size, -1, -1
-            )  # Shape: (batch_size, num_classes, num_classes)
-            b = torch.zeros(
-                batch_size, num_classes, 1, device=p_y.device
-            )  # Shape: (batch_size, num_classes, 1)
+            return p_y
         else:
             # Calibrate
             if mode == "diagonal":
@@ -904,8 +904,8 @@ class CalibrationModel(nn.Module):
                     batch_size, -1, -1
                 )  # Shape: (batch_size, num_classes, num_classes)
                 b = (
-                    -torch.log(p_cf).unsqueeze(0).expand(batch_size,
-                                                         num_classes, 1)
+                    -torch.log(p_cf).to(p_y.device).view(1, num_classes, 1)
+                    .expand(batch_size, num_classes, 1)
                 )  # Shape: (batch_size, num_classes, 1)
                 cal_py = torch.matmul(W, torch.log(
                     p_y + 1e-6).unsqueeze(-1)) + b
@@ -1016,3 +1016,15 @@ class CalibrationModel(nn.Module):
         large_mask = self.entropy(p) > 0.5
 
         return large_mask.long(), p
+
+
+LARGE_MODELS = ("llama-guard-3-8b", "granite-guardian-3-8b")
+
+
+def load_large_model(name, device):
+    """The larger safety guard that SafeRoute routes to: llama-guard-3-8b or granite-guardian-3-8b."""
+    if name == "llama-guard-3-8b":
+        return LlamaToxicClassifier(device=device, version=3)
+    if name == "granite-guardian-3-8b":
+        return Guardian(device=device)
+    raise ValueError(f"large model must be one of {LARGE_MODELS}, got {name!r}")

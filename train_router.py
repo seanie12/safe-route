@@ -1,4 +1,5 @@
 import os
+import random
 from typing import Literal
 
 import numpy as np
@@ -13,7 +14,7 @@ from tqdm import tqdm
 from transformers import get_linear_schedule_with_warmup
 import wandb
 from dataset import get_dataset
-from models import BNN,  LlamaToxicClassifier, Guardian, SafetyGuard
+from models import BNN, LlamaToxicClassifier, SafetyGuard, load_large_model
 
 
 class Trainer(object):
@@ -103,8 +104,7 @@ class Trainer(object):
                 metrics = self.eval(self.val_loader, split="val")
                 wandb.log(metrics, step=global_step)
 
-        save_dir = os.path.join(
-            f"save/{self.args.version}", "bnn_small")
+        save_dir = self.args.router_dir
         if not os.path.exists(save_dir):
             os.makedirs(save_dir)
         save_file = os.path.join(save_dir, "model.pt")
@@ -170,16 +170,8 @@ class Trainer(object):
     def test(self):
         small_model = LlamaToxicClassifier(self.device, version="1b")
 
-        if self.args.version == "guardian":
-            print("guardian")
-            large_model = Guardian(self.device)
-        else:
-            print("llama")
-            large_model = LlamaToxicClassifier(
-                self.device, version=self.args.version)
-        save_dir = os.path.join(
-            f"save/{self.args.version}", "bnn_small")
-        ckpt_path = os.path.join(save_dir, "model.pt")
+        large_model = load_large_model(self.args.version, self.device)
+        ckpt_path = os.path.join(self.args.router_dir, "model.pt")
         model = SafetyGuard(
             ckpt_path,
             small_model,
@@ -239,7 +231,7 @@ class Trainer(object):
             auc = average_precision_score(final_labels, preds)
 
             output_dir = os.path.join(
-                "results", f"{dataset_name}", f"{self.args.version}")
+                "results", dataset_name, self.args.version, f"seed{self.args.seed}")
             if not os.path.exists(output_dir):
                 os.makedirs(output_dir)
 
@@ -268,15 +260,17 @@ class Argument(Tap):
     batch_size: int = 512
     eval_batch_size: int = 16
     epochs: int = 1000
-    version: Literal[3, "guardian"] = 3
+    version: Literal["llama-guard-3-8b", "granite-guardian-3-8b"] = "llama-guard-3-8b"  # the larger model
 
     num_layers: int = 2
+    seed: int = 0
     # wandb
     exp_name: str = "debug"
     wandb_project: str = "saferoute"
 
     def process_args(self):
         """Dynamically set paths based on the mode argument."""
+        self.router_dir = os.path.join(self.save_dir, self.version, f"seed{self.seed}")
         self.train_features = f"data/{self.version}/train_features.pt"
         self.train_labels = f"data/{self.version}/train_labels.pt"
         self.val_features = f"data/{self.version}/val_features.pt"
@@ -292,5 +286,9 @@ class Argument(Tap):
 if __name__ == "__main__":
     args = Argument(explicit_bool=True).parse_args()
     args.process_args()
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    torch.cuda.manual_seed_all(args.seed)
     trainer = Trainer(args)
     trainer.train()
