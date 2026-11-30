@@ -13,7 +13,7 @@ small model and sends only the hard examples to the larger model.
 > **Updated in arXiv v6.** We fixed two bugs in how the Llama-Guard-3-1B input was built, and regenerated the data and
 > routers with the fixed code. See [Bug fixes in arXiv v6](#bug-fixes-in-arxiv-v6) for details.
 >
-> 🙏 **Thanks to U E Sai Pavan Vamshi Krishna for finding and reporting the prompt-only input format bug.**
+> 🙏 **Thanks to U. E Sai Pavan Vamshi Krishna for finding and reporting the prompt-only input format bug.**
 
 | Larger model | | SafeRoute safety F1 | Larger model alone F1 | SafeRoute routing F1 |
 |---|---|:---:|:---:|:---:|
@@ -128,7 +128,7 @@ as `User: <prompt>` followed by `Agent: None` and switched the task to classifyi
 `create_dataset_aug.py` pass these mixed lists (about 70% of the WildGuardMix training items are prompt-only), so the 1B features
 and routing labels of prompt-only training items did not match the input used at inference. The same applied to the calibration
 step of the TS and BC baselines in `eval.py`. Prompt-only items now always use the user-only format. Thanks to
-U E Sai Pavan Vamshi Krishna for reporting this issue.
+U. E Sai Pavan Vamshi Krishna for reporting this issue.
 - **Duplicated BOS token.** The 1B chat template already starts with `<|begin_of_text|>`, and the tokenizer added a second one.
 Inputs are now tokenized with `add_special_tokens=False` and match `apply_chat_template(tokenize=True)` for the 1B, the 8B and
 Granite Guardian. The same commit computes all probabilities in float32 and fixes smaller bugs in `BNN` and `CalibrationModel`.
