@@ -1,38 +1,91 @@
 # SafeRoute: Adaptive Model Selection for Efficient and Accurate Safety Guardrails in Large Language Models
 
-This repository contains code for SafeRoute, as described in the paper.
+Seanie Lee\*, Dong Bok Lee\*, Dominik Wagner, Minki Kang, Haebin Seong, Tobias Bocklet, Juho Lee, Sung Ju Hwang (\*: equal contribution)<br/>
+Findings of ACL 2025
 
+[**Paper**](https://arxiv.org/abs/2502.12464) | [**Data**](https://huggingface.co/datasets/dongboklee/SafeRoute-data) | [**Trained routers**](https://huggingface.co/dongboklee/SafeRoute-router)
 
-**SafeRoute: Adaptive Model Selection for Efficient and Accurate Safety Guardrails in Large Language Models**<br />
-Seanie Lee*, Dong Bok Lee*, Dominik Wagner, Minki Kang, Haebin Seong, Tobias Bocklet, Juho Lee, Sung Ju Hwang (*: equal contribution)<br/>
-Paper: https://arxiv.org/abs/2502.12464
-<details>
-<summary>
-BibTeX
-</summary>
-  
-```bibtex
-@article{
-lee2025learning,
-title={SafeRoute: Adaptive Model Selection for Efficient and Accurate Safety Guardrails in Large Language Models},
-author={Lee, Seanie and Lee, Dong Bok and Wagner, Dominik and Kang, Minki and Seong, Haebin and Bocklet, Tobias and Lee, Juho and Hwang, Sung Ju},
-journal={Findings of the Association for Computational Linguistics (ACL)},
-year={2025}
-}
-```
-</details>
+SafeRoute is a small router that decides, for each input, whether the small safety guard (Llama-Guard-3-1B) is enough or the
+input should go to a larger one (Llama-Guard-3-8B or Granite-Guardian-3-8B). It is trained on the last-layer features of the
+small model and sends only the hard examples to the larger model.
 
+> [!NOTE]
+> **Updated in arXiv v6.** We fixed two bugs in how the Llama-Guard-3-1B input was built, and regenerated the data and
+> routers with the fixed code. See [Bug fixes in arXiv v6](#bug-fixes-in-arxiv-v6) for details.
 
-## Installation of Dependencies
+| Larger model | SafeRoute F1 | Routed to larger model | Larger model alone F1 |
+|---|:---:|:---:|:---:|
+| Llama-Guard-3-8B | **0.755** | 19.7% | 0.750 |
+| Granite-Guardian-3-8B | **0.771** | 19.1% | 0.762 |
+
+<sub>Average safety F1 over six benchmarks, mean of 5 seeds (arXiv v6).</sub>
+
+## Installation
 ```bash
 conda create -n saferoute python=3.12
 conda activate saferoute
 pip install -r requirements.txt
 ```
-The models (`meta-llama/Llama-Guard-3-1B`, `meta-llama/Llama-Guard-3-8B`, `meta-llama/Llama-3.1-8B-Instruct`) and the
-training data (`allenai/wildguardmix`) are gated on Hugging Face. Accept their licenses and run `huggingface-cli login` first.
 
-## Bug fixes and updated results (arXiv v6)
+The code loads models and data that are gated on Hugging Face. Accept the license on each page, then log in:
+- Models: [Llama-Guard-3-1B](https://huggingface.co/meta-llama/Llama-Guard-3-1B), [Llama-Guard-3-8B](https://huggingface.co/meta-llama/Llama-Guard-3-8B), and [Llama-3.1-8B-Instruct](https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct) (only for paraphrasing)
+- Data: [WildGuardMix](https://huggingface.co/datasets/allenai/wildguardmix) (used for evaluation and for creating the training data)
+
+```bash
+huggingface-cli login
+```
+
+## Quick start: evaluate a trained router
+Download a router from [dongboklee/SafeRoute-router](https://huggingface.co/dongboklee/SafeRoute-router) and evaluate it.
+The evaluation sets are already in `data/`.
+```bash
+python download.py router --version 3 --seed 0    # writes save/3/bnn_small/model.pt
+python eval.py --version 3
+```
+
+Use `--version guardian` for Granite-Guardian-3-8B as the larger model, and `--seed 0` to `--seed 4` for the five routers
+reported in the paper.
+
+## Train your own router (optional)
+
+### 1. Get the training data
+**Option A: download it.** The features and routing labels we used are on
+[dongboklee/SafeRoute-data](https://huggingface.co/datasets/dongboklee/SafeRoute-data). This writes `data/3`,
+`data/guardian` and `data/aug` (about 4.7 GB):
+```bash
+python download.py data                 # or --version 3 / --version guardian for one larger model
+```
+
+**Option B: create it.** Compute the features and labels for the WildGuardMix training set. Use `--version 3` or
+`--version guardian`, and adjust the batch size to your GPU.
+```bash
+python create_dataset.py --version 3
+```
+
+Then paraphrase the training data with Llama-3.1-8B-Instruct (vLLM), which writes `data/aug/round{0..6}.json`, and compute
+features and labels for each round.
+```bash
+python paraphrase.py --num_rounds 7
+for r in 0 1 2 3 4 5 6; do
+  python create_dataset_aug.py --round $r --version 3
+done
+```
+
+### 2. Train
+```bash
+python train_router.py --version 3 --num_rounds 7 --seed 0
+```
+
+- `--num_rounds 0` trains on the original data only, without paraphrases.
+- The router is saved to `save/<version>/bnn_small/model.pt`, which `eval.py` loads. Each run overwrites it, so evaluate (or
+  copy the checkpoint) before training the next seed. The paper reports the mean and standard deviation over `--seed 0` to `--seed 4`.
+
+### 3. Evaluate
+```bash
+python eval.py --version 3
+```
+
+## Bug fixes in arXiv v6
 Two issues in how `models.py` built the Llama-Guard-3-1B input have been fixed. The corrected results are in
 [arXiv v6](https://arxiv.org/abs/2502.12464), whose Appendix F describes the changes.
 
@@ -47,73 +100,19 @@ U E Sai Pavan Vamshi Krishna for reporting this issue.
 Inputs are now tokenized with `add_special_tokens=False` and match `apply_chat_template(tokenize=True)` for the 1B, the 8B and
 Granite Guardian. The same commit computes all probabilities in float32 and fixes smaller bugs in `BNN` and `CalibrationModel`.
 
-With the fixed code, SafeRoute reaches an average safety F1 of 0.755 (Llama-Guard-3-8B as the larger model; 19.7% of the
-examples routed to it) and 0.771 (Granite-Guardian-3-8B; 19.1%), above using the larger model alone (0.750 and 0.762), with the
-highest routing F1 on all six benchmarks (mean of 5 seeds).
+With the fixed code, SafeRoute has the highest routing F1 on all six benchmarks and a higher average safety F1 than using the
+larger model alone (see the table above).
 
-The data and the trained routers made with the fixed code are on the Hugging Face Hub (see below); they replace the earlier
-Google Drive data, whose features and labels were created with the old code. Routers trained before this fix must be retrained.
+The data and routers on the Hugging Face Hub were made with the fixed code. They replace the earlier Google Drive data, whose
+features and labels were created with the old code. Routers trained before this fix must be retrained.
 
-## Create dataset w/o paraphrasing
-Create the training dataset of SafeRoute. You can choose either 3 or guardian for the version argument. You may need to adjust the batch size.
-```bash
-python create_dataset.py --version 3
-```
-
-## Create dataset with paraphrasing
-Generate paraphrases of the training data with Llama-3.1-8B-Instruct (vLLM). This writes `data/aug/round{0..6}.json`.
-```bash
-python paraphrase.py --num_rounds 7
-```
-
-Then compute features and labels for each paraphrase round.
-```bash
-for r in 0 1 2 3 4 5 6; do
-  python create_dataset_aug.py --round $r --version 3
-done
-```
-
-## Download data and trained routers
-Instead of creating the dataset from scratch, download it from [dongboklee/SafeRoute-data](https://huggingface.co/datasets/dongboklee/SafeRoute-data).
-This writes `data/3`, `data/guardian`, `data/aug` and the evaluation files:
-```bash
-python download.py data
-```
-
-The routers reported in the paper (5 seeds per larger model) are in [dongboklee/SafeRoute-router](https://huggingface.co/dongboklee/SafeRoute-router).
-To evaluate one without training:
-```bash
-python download.py router --version 3 --seed 0
-python eval.py --version 3
-```
-
-`train_router.py` and `eval.py` still load Llama-Guard-3-1B and the larger model, so you need access to the gated
-Llama Guard models even with the downloaded data and routers. Accept the license on the model pages
-([Llama-Guard-3-1B](https://huggingface.co/meta-llama/Llama-Guard-3-1B), [Llama-Guard-3-8B](https://huggingface.co/meta-llama/Llama-Guard-3-8B))
-and run `huggingface-cli login`.
-
-## Training without paraphrases and evaluation
-`train_router.py` uses 7 paraphrase rounds by default, so pass `--num_rounds 0` to train on the original data only.
-```bash
-python train_router.py \
---version {"3" or "guardian"} \
---num_rounds 0
-```
-
-```bash
-python eval.py --version 3
-```
-
-## Training with paraphrases and evaluation
-```bash
-python train_router.py \
---version {"3" or "guardian"} \
---num_rounds 7
-```
-
-The paper reports the mean and standard deviation over five seeds (`--seed 0` to `--seed 4`). Each run writes its router to
-`save/<version>/bnn_small/model.pt`, which `eval.py` loads, so evaluate (or copy the checkpoint) before training the next seed.
-
-```bash
-python eval.py --version 3
+## Citation
+```bibtex
+@article{
+lee2025learning,
+title={SafeRoute: Adaptive Model Selection for Efficient and Accurate Safety Guardrails in Large Language Models},
+author={Lee, Seanie and Lee, Dong Bok and Wagner, Dominik and Kang, Minki and Seong, Haebin and Bocklet, Tobias and Lee, Juho and Hwang, Sung Ju},
+journal={Findings of the Association for Computational Linguistics (ACL)},
+year={2025}
+}
 ```
