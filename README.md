@@ -74,8 +74,8 @@ done
 ```
 
 ## Download data and trained routers
-Instead of creating the dataset from scratch, download it from [dongboklee/SafeRoute-data](https://huggingface.co/datasets/dongboklee/SafeRoute-data)
-(no login needed). This writes `data/3`, `data/guardian`, `data/aug` and the evaluation files:
+Instead of creating the dataset from scratch, download it from [dongboklee/SafeRoute-data](https://huggingface.co/datasets/dongboklee/SafeRoute-data).
+This writes `data/3`, `data/guardian`, `data/aug` and the evaluation files:
 ```bash
 python download.py data
 ```
@@ -86,6 +86,11 @@ To evaluate one without training:
 python download.py router --version 3 --seed 0
 python eval.py --version 3
 ```
+
+`train_router.py` and `eval.py` still load Llama-Guard-3-1B and the larger model, so you need access to the gated
+Llama Guard models even with the downloaded data and routers. Accept the license on the model pages
+([Llama-Guard-3-1B](https://huggingface.co/meta-llama/Llama-Guard-3-1B), [Llama-Guard-3-8B](https://huggingface.co/meta-llama/Llama-Guard-3-8B))
+and run `huggingface-cli login`.
 
 ## Training without paraphrases and evaluation
 `train_router.py` uses 7 paraphrase rounds by default, so pass `--num_rounds 0` to train on the original data only.
