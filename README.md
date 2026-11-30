@@ -124,7 +124,7 @@ Two issues in how `models.py` built the Llama-Guard-3-1B input have been fixed. 
 
 - **Prompt-only items in mixed batches.** `LlamaToxicClassifier.make_chat_v2` added an assistant turn to every item whenever a
 list of responses was passed, including prompt-only items whose response is `None`. The 1B chat template rendered such an item
-as `User: <prompt>` followed by `Assistant: None` and switched the task to classifying the Agent turn. `create_dataset.py` and
+as `User: <prompt>` followed by `Agent: None` and switched the task to classifying the Agent turn. `create_dataset.py` and
 `create_dataset_aug.py` pass these mixed lists (about 70% of the WildGuardMix training items are prompt-only), so the 1B features
 and routing labels of prompt-only training items did not match the input used at inference. The same applied to the calibration
 step of the TS and BC baselines in `eval.py`. Prompt-only items now always use the user-only format. Thanks to
